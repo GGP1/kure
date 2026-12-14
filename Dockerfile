@@ -1,4 +1,4 @@
-FROM golang:1.25-alpine3.22 as builder
+FROM golang:1.27-alpine3.25 as builder
 
 WORKDIR /kure
 
@@ -14,7 +14,7 @@ RUN CGO_ENABLED=0 go install -ldflags="-s -w" .
 
 # ---------------------------------------------
 
-FROM alpine:3.22
+FROM alpine:3.25
 
 RUN apk add --update --no-cache vim
 

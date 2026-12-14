@@ -15,7 +15,7 @@ func TestRotate(t *testing.T) {
 	db := cmdutil.SetContext(t)
 
 	name := "test"
-	password := "testing"
+	password := "gophers"
 	err := entry.Create(db, &pb.Entry{Name: name, Password: password})
 	assert.NoError(t, err)
 
