@@ -20,11 +20,12 @@ const (
 	space = " "
 )
 
-// cleanup resets signal cleanups and sets all flags as unchanged to keep using default values.
+// cleanup sets all flags as unchanged to keep using default values and restores
+// the session cleanups, dropping the ones registered by the executed command.
 //
 // It also sets the help flag internal variable to false in case it's used.
-func cleanup(cmd *cobra.Command) {
-	sig.Signal.ResetCleanups()
+func cleanup(cmd *cobra.Command, cleanups []func() error) {
+	sig.Signal.SetCleanups(cleanups)
 	cmd.LocalFlags().VisitAll(func(f *pflag.Flag) {
 		if f.Changed {
 			f.Changed = false
@@ -52,7 +53,7 @@ func fillScript(args []string, script string) string {
 // idleTimer executes a timer after x time has passed without receiving an input from the user.
 func idleTimer(rl *readline.Instance, done chan struct{}, timeout *timeout) {
 	// round(log(x^3))
-	d := math.Round(math.Log10(math.Pow(timeout.duration.Minutes(), 3)))
+	d := math.Round(math.Log10(math.Pow(timeout.getDuration().Minutes(), 3)))
 	timer := time.NewTimer(time.Duration(d) * time.Minute)
 
 	select {
@@ -150,7 +151,7 @@ func removeEmptyItems(slice []string) []string {
 // to return a slice with the command arguments.
 func scanInput(rl *readline.Instance, timeout *timeout, scripts map[string]string) ([][]string, error) {
 	var done chan struct{}
-	if timeout.duration >= (5 * time.Minute) {
+	if timeout.getDuration() >= (5 * time.Minute) {
 		done = make(chan struct{})
 		go idleTimer(rl, done, timeout)
 	}

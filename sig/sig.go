@@ -103,3 +103,20 @@ func (s *sig) ResetCleanups() {
 	s.cleanups = nil
 	s.mu.Unlock()
 }
+
+// SnapshotCleanups returns a copy of the list of cleanup functions.
+func (s *sig) SnapshotCleanups() []func() error {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	fns := make([]func() error, len(s.cleanups))
+	copy(fns, s.cleanups)
+	return fns
+}
+
+// SetCleanups replaces the list of cleanup functions with the one given.
+func (s *sig) SetCleanups(fns []func() error) {
+	s.mu.Lock()
+	s.cleanups = fns
+	s.mu.Unlock()
+}

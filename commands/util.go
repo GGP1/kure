@@ -368,7 +368,7 @@ func SetContext(t testing.TB) *bolt.DB {
 		"iterations": 1,
 		"memory":     1,
 		"threads":    1,
-		"key":        []byte("01234567890123456789012345678901"),
+		"key":        memguard.NewEnclave([]byte("01234567890123456789012345678901")),
 	}
 	config.Set("auth", auth)
 

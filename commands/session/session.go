@@ -87,7 +87,7 @@ func runSession(r io.Reader, opts *sessionOptions) cmdutil.RunEFunc {
 
 		go startSession(cmd, rl, timeout)
 
-		if timeout.duration == 0 {
+		if timeout.getDuration() == 0 {
 			if !timeout.timer.Stop() {
 				<-timeout.timer.C
 			}
@@ -103,6 +103,10 @@ func startSession(cmd *cobra.Command, rl *readline.Instance, timeout *timeout) {
 	// The configuration is populated on start and changes inside the session won't have effect until restart.
 	scripts := config.GetStringMapString("session.scripts")
 
+	// Cleanups registered from now on belong to the session itself, keep them
+	// for the whole session instead of letting the commands discard them
+	sessionCleanups := sig.Signal.SnapshotCleanups()
+
 	for {
 		// Force a garbage collection so the memory used by argon2 isn't reserved
 		// for us by the system while idle
@@ -114,13 +118,13 @@ func startSession(cmd *cobra.Command, rl *readline.Instance, timeout *timeout) {
 			continue
 		}
 
-		if err := execute(root, commands, timeout); err != nil {
+		if err := execute(root, commands, timeout, sessionCleanups); err != nil {
 			fmt.Fprintln(os.Stderr, "error:", err)
 		}
 	}
 }
 
-func execute(root *cobra.Command, commands [][]string, timeout *timeout) error {
+func execute(root *cobra.Command, commands [][]string, timeout *timeout, cleanups []func() error) error {
 	for _, args := range commands {
 		args = removeEmptyItems(args)
 		if len(args) == 0 || args[0] == "" {
@@ -149,7 +153,7 @@ func execute(root *cobra.Command, commands [][]string, timeout *timeout) error {
 			return err
 		}
 
-		cleanup(subCmd)
+		cleanup(subCmd, cleanups)
 	}
 	return nil
 }

@@ -253,7 +253,7 @@ func TestXorName(t *testing.T) {
 		159, 37, 118, 174, 228, 69, 140, 141, 199, 105,
 		124, 4, 120, 253, 220, 202, 0, 199, 47, 164, 134,
 	}
-	config.Set("auth.key", key)
+	config.Set("auth.key", memguard.NewEnclave(key))
 
 	cases := []struct {
 		name     string

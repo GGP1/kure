@@ -61,6 +61,9 @@ func runSessionCommand(args []string, timeout *timeout) bool {
 	return true
 }
 
+// blockFn pauses the session until the user presses Enter. The master password
+// stays sealed inside its enclave while blocked and is only decrypted
+// transiently when a command performs encryption or decryption.
 func blockFn(p params) {
 	fmt.Fprint(p.out, "Press Enter to continue")
 	dump := ""
@@ -89,7 +92,7 @@ func sleepFn(p params) {
 }
 
 func timeoutFn(p params) {
-	if p.timeout.duration == 0 {
+	if p.timeout.getDuration() == 0 {
 		fmt.Fprintln(p.out, "The session has no timeout.")
 		return
 	}
@@ -97,7 +100,7 @@ func timeoutFn(p params) {
 }
 
 func timerFn(p params) {
-	if p.timeout.duration == 0 {
+	if p.timeout.getDuration() == 0 {
 		fmt.Fprintln(p.out, "The session has no timeout.")
 		return
 	}
