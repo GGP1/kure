@@ -12,6 +12,7 @@ import (
 	"github.com/GGP1/kure/db/totp"
 	"github.com/GGP1/kure/pb"
 
+	"github.com/awnumar/memguard"
 	"github.com/stretchr/testify/assert"
 	bolt "go.etcd.io/bbolt"
 )
@@ -21,7 +22,7 @@ func TestXorNames(t *testing.T) {
 	key := []byte("0123456789")
 	name := "test"
 	xorName := "DTAG"
-	config.Set("auth.key", key)
+	config.Set("auth.key", memguard.NewEnclave(key))
 
 	createRecords(t, db, name)
 

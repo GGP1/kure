@@ -43,7 +43,7 @@ func TestExecute(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.desc, func(t *testing.T) {
-			err := execute(root, tc.args, &timeout{})
+			err := execute(root, tc.args, &timeout{}, nil)
 			assert.NoError(t, err, "Failed executing command")
 		})
 	}

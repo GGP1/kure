@@ -15,7 +15,7 @@ func TestCleanup(t *testing.T) {
 	cmd := &cobra.Command{Use: "test"}
 	cmd.Flags().Bool("testing", false, "")
 	cmd.Flag("testing").Changed = true
-	cleanup(cmd)
+	cleanup(cmd, nil)
 
 	changed := cmd.Flag("testing").Changed
 	assert.False(t, changed)

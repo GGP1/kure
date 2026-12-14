@@ -12,10 +12,19 @@ import (
 	"golang.org/x/crypto/argon2"
 )
 
-const saltSize = 32
+const (
+	keySize  = 32
+	saltSize = 32
+
+	// Sanity bounds for the argon2 parameters. They prevent both weakened
+	// derivations and resource exhaustion caused by tampered parameters.
+	maxIterations = 1 << 24
+	maxMemory     = 1 << 27 // 128 GiB expressed in kibibytes
+	maxThreads    = 255     // argon2 accepts up to 255 threads
+)
 
 var (
-	// Do not provide the reason of failure to potential attackers
+	// Do not provide the reason of the failure to potential attackers
 	errEncrypt = errors.New("encryption failed")
 	errDecrypt = errors.New("decryption failed")
 )
@@ -44,7 +53,9 @@ func Encrypt(data []byte) ([]byte, error) {
 
 	// Generate 12 byte long nonce
 	nonce := make([]byte, gcm.NonceSize())
-	_, _ = rand.Read(nonce)
+	if _, err := rand.Read(nonce); err != nil {
+		return nil, errEncrypt
+	}
 
 	dst := make([]byte, gcm.NonceSize())
 	copy(dst, nonce)
@@ -58,14 +69,31 @@ func Encrypt(data []byte) ([]byte, error) {
 
 // Decrypt deciphers data.
 func Decrypt(data []byte) ([]byte, error) {
-	if data == nil {
+	return decrypt(data,
+		config.GetEnclave("auth.password"),
+		config.GetUint32("auth.iterations"),
+		config.GetUint32("auth.memory"),
+		config.GetUint32("auth.threads"),
+	)
+}
+
+// decrypt deciphers data using the password and argon2 parameters given.
+func decrypt(data []byte, password *memguard.Enclave, iterations, memory, threads uint32) ([]byte, error) {
+	if data == nil || password == nil {
+		return nil, errDecrypt
+	}
+
+	// The minimum valid length is nonce (12) + GCM tag (16) + salt (32) bytes,
+	// anything shorter is corrupted and would otherwise panic
+	minLength := 12 + 16 + saltSize
+	if len(data) < minLength {
 		return nil, errDecrypt
 	}
 
 	// Split salt (last 32 bytes) from the data
 	salt, data := data[len(data)-saltSize:], data[:len(data)-saltSize]
 
-	key, _, err := deriveKey(salt)
+	key, _, err := deriveKeyWith(salt, password, iterations, memory, threads)
 	if err != nil {
 		return nil, errDecrypt
 	}
@@ -101,24 +129,44 @@ func Decrypt(data []byte) ([]byte, error) {
 //
 // It destroys the buffer of the enclave passed and returns the derived key, and the salt used.
 func deriveKey(salt []byte) (*memguard.LockedBuffer, []byte, error) {
-	password := config.GetEnclave("auth.password")
-	iters := config.GetUint32("auth.iterations")
-	memory := config.GetUint32("auth.memory")
-	threads := config.GetUint32("auth.threads")
+	return deriveKeyWith(
+		salt,
+		config.GetEnclave("auth.password"),
+		config.GetUint32("auth.iterations"),
+		config.GetUint32("auth.memory"),
+		config.GetUint32("auth.threads"),
+	)
+}
+
+// deriveKeyWith derives the key from the given password, salt and argon2 parameters.
+func deriveKeyWith(salt []byte, password *memguard.Enclave, iterations, memory, threads uint32) (*memguard.LockedBuffer, []byte, error) {
+	if password == nil {
+		return nil, nil, errors.New("password not found")
+	}
+
+	// Prevent the KDF from running with weakened or resource exhausting
+	// parameters (i.e. modified database or misconfiguration)
+	if iterations < 1 || iterations > maxIterations ||
+		memory < 1 || memory > maxMemory ||
+		threads < 1 || threads > maxThreads {
+		return nil, nil, errors.Errorf("invalid argon2 parameters")
+	}
 
 	// When decrypting the salt is taken from the encrypted data and when encrypting it's randomly generated
 	if salt == nil {
 		salt = make([]byte, saltSize)
-		rand.Read(salt)
+		if _, err := rand.Read(salt); err != nil {
+			return nil, nil, errors.Wrap(err, "generating salt")
+		}
 	}
 
 	// Decrypt enclave and save its content in a locked buffer
 	pwd, err := password.Open()
 	if err != nil {
-		return nil, nil, errors.New("decrypting key")
+		return nil, nil, errors.Wrap(err, "decrypting key")
 	}
 
-	derivedKey := memguard.NewBufferFromBytes(argon2.IDKey(pwd.Bytes(), salt, iters, memory, uint8(threads), 32))
+	derivedKey := memguard.NewBufferFromBytes(argon2.IDKey(pwd.Bytes(), salt, iterations, memory, uint8(threads), keySize))
 	pwd.Destroy()
 
 	return derivedKey, salt, nil

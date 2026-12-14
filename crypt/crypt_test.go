@@ -45,7 +45,7 @@ func TestInvalidData(t *testing.T) {
 	assert.Error(t, err)
 }
 
-func TestDecryptPanics(t *testing.T) {
+func TestDecryptInvalidInput(t *testing.T) {
 	cases := []struct {
 		desc string
 		key  *memguard.Enclave
@@ -61,18 +61,45 @@ func TestDecryptPanics(t *testing.T) {
 			key:  memguard.NewEnclave([]byte("test")),
 			data: "short",
 		},
+		{
+			desc: "Empty data",
+			key:  memguard.NewEnclave([]byte("test")),
+			data: "",
+		},
 	}
 
 	for _, tc := range cases {
 		t.Run(tc.desc, func(t *testing.T) {
-			defer func() {
-				r := recover()
-				assert.NotNil(t, r, "Expected Decrypt() to panic")
-			}()
-
 			config.Set("auth.password", tc.key)
 
-			Decrypt([]byte(tc.data))
+			_, err := Decrypt([]byte(tc.data))
+			assert.Error(t, err, "Expected Decrypt() to return an error")
+		})
+	}
+}
+
+func TestDecryptInvalidParams(t *testing.T) {
+	cases := []struct {
+		desc       string
+		iterations uint32
+		memory     uint32
+		threads    uint32
+	}{
+		{"Zero iterations", 0, 5000, 4},
+		{"Zero memory", 1, 0, 4},
+		{"Zero threads", 1, 5000, 0},
+		{"Excessive iterations", 1 << 25, 5000, 4},
+		{"Excessive memory", 1, 1 << 28, 4},
+		{"Excessive threads", 1, 5000, 256},
+	}
+
+	key := memguard.NewEnclave([]byte("test"))
+	data := make([]byte, 64)
+
+	for _, tc := range cases {
+		t.Run(tc.desc, func(t *testing.T) {
+			_, err := decrypt(data, key, tc.iterations, tc.memory, tc.threads)
+			assert.Error(t, err, "Expected decrypt() to return an error")
 		})
 	}
 }

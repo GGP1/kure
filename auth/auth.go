@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"runtime"
 	"strconv"
@@ -26,6 +27,13 @@ const (
 	authKey string = "auth"
 	// Key file path configuration key
 	keyfilePath string = "keyfile.path"
+
+	// argon2 accepts up to 255 threads
+	maxThreads uint32 = 255
+	// Sanity bounds used to validate the parameters found in the database,
+	// they prevent weakened derivations and resource exhaustion
+	maxIterations uint32 = 1 << 24
+	maxMemory     uint32 = 1 << 27 // 128 GiB expressed in kibibytes
 )
 
 // Login verifies that the human/machine that is trying to execute
@@ -45,6 +53,10 @@ func Login(db *bolt.DB) error {
 	// The auth key will be nil only on the user's first (successful) command
 	if params.AuthKey == nil {
 		return Register(db, os.Stdin)
+	}
+
+	if err := validateParams(params.Argon2); err != nil {
+		return err
 	}
 
 	password, err := terminal.ScanPassword("Enter master password", false)
@@ -108,10 +120,36 @@ func Register(db *bolt.DB, r io.Reader) error {
 	setAuthToConfig(password, params)
 
 	key := make([]byte, 32)
-	_, _ = rand.Read(key)
+	if _, err := rand.Read(key); err != nil {
+		return errors.Wrap(err, "generating the master key")
+	}
+	// setKeyToConfig wipes the key as well, this covers the error path
+	defer memguard.WipeBytes(key)
+
+	// The database operation needs the plaintext key, it must run
+	// before setKeyToConfig seals and wipes it
+	if err := authDB.Register(db, key, params); err != nil {
+		return err
+	}
+
 	setKeyToConfig(key)
 
-	return authDB.Register(db, key, params)
+	return nil
+}
+
+// validateParams checks that the argon2 parameters found in the database
+// are within sane bounds, returning an error otherwise.
+func validateParams(argon2 authDB.Argon2) error {
+	if argon2.Iterations < 1 || argon2.Iterations > maxIterations {
+		return errors.New("found invalid iterations number in the database")
+	}
+	if argon2.Memory < 1 || argon2.Memory > maxMemory {
+		return errors.New("found invalid memory number in the database")
+	}
+	if argon2.Threads < 1 || argon2.Threads > maxThreads {
+		return errors.New("found invalid threads number in the database")
+	}
+	return nil
 }
 
 func askArgon2Params(r io.Reader) (authDB.Argon2, error) {
@@ -131,9 +169,13 @@ func askArgon2Params(r io.Reader) (authDB.Argon2, error) {
 		return authDB.Argon2{}, err
 	}
 
-	threads, err := scanParameter(reader, "Threads", uint32(runtime.NumCPU()))
+	threads, err := scanParameter(reader, "Threads", min(uint32(runtime.NumCPU()), maxThreads))
 	if err != nil {
 		return authDB.Argon2{}, err
+	}
+
+	if threads > maxThreads {
+		return authDB.Argon2{}, errors.Errorf("invalid threads number: %d is greater than the maximum of %d", threads, maxThreads)
 	}
 
 	return authDB.Argon2{
@@ -182,6 +224,8 @@ func combineKeys(r io.Reader, password *memguard.Enclave) (*memguard.Enclave, er
 	// If the content is not 32 bytes, hash it and use the hash as the key
 	if len(key) != 32 {
 		keyHash := sha256.Sum256(key)
+		// The hash is the effective key, wipe it once it's no longer needed
+		defer memguard.WipeBytes(keyHash[:])
 		key = keyHash[:]
 	}
 
@@ -198,8 +242,11 @@ func scanParameter(r *bufio.Reader, field string, defaultValue uint32) (uint32, 
 	}
 
 	v, err := strconv.Atoi(valueStr)
-	if err != nil || v < 1 {
+	if err != nil {
 		return 0, errors.Wrapf(err, "invalid %s number", strings.ToLower(field))
+	}
+	if v < 1 || v > math.MaxUint32 {
+		return 0, errors.Errorf("invalid %s number %q", strings.ToLower(field), valueStr)
 	}
 
 	return uint32(v), nil
@@ -216,7 +263,8 @@ func setAuthToConfig(password *memguard.Enclave, params auth.Params) {
 	config.Set(authKey, auth)
 }
 
-// Auth key must be set to the configuration before any database operation is performed.
+// setKeyToConfig seals the key inside an enclave before storing it in
+// the configuration and wipes the plaintext copy.
 func setKeyToConfig(key []byte) {
-	config.Set(authKey+".key", key)
+	config.Set(authKey+".key", memguard.NewEnclave(key))
 }

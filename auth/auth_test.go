@@ -69,6 +69,26 @@ func TestArgon2ParamsErrors(t *testing.T) {
 			input: "A\n",
 		},
 		{
+			desc:  "zero iterations",
+			input: "0\n",
+		},
+		{
+			desc:  "negative memory",
+			input: "4\n-5\n",
+		},
+		{
+			desc:  "iterations greater than the uint32 maximum",
+			input: "4294967296\n",
+		},
+		{
+			desc:  "zero threads",
+			input: "4\n500000\n0\n",
+		},
+		{
+			desc:  "threads greater than the maximum of 255",
+			input: "4\n500000\n300\n",
+		},
+		{
 			desc:  "memory",
 			input: "4\nA\n",
 		},
@@ -79,11 +99,65 @@ func TestArgon2ParamsErrors(t *testing.T) {
 	}
 
 	for _, tc := range cases {
-		t.Run("Invalid"+tc.desc, func(t *testing.T) {
+		t.Run(tc.desc, func(t *testing.T) {
 			buf := bytes.NewBufferString(tc.input)
 
 			_, err := askArgon2Params(buf)
 			assert.Error(t, err)
+		})
+	}
+}
+
+func TestValidateParams(t *testing.T) {
+	cases := []struct {
+		desc   string
+		params auth.Argon2
+		err    bool
+	}{
+		{
+			desc:   "Valid parameters",
+			params: auth.Argon2{Iterations: 1, Memory: 1048576, Threads: 4},
+		},
+		{
+			desc:   "Zero iterations",
+			params: auth.Argon2{Iterations: 0, Memory: 1048576, Threads: 4},
+			err:    true,
+		},
+		{
+			desc:   "Zero memory",
+			params: auth.Argon2{Iterations: 1, Memory: 0, Threads: 4},
+			err:    true,
+		},
+		{
+			desc:   "Zero threads",
+			params: auth.Argon2{Iterations: 1, Memory: 1048576, Threads: 0},
+			err:    true,
+		},
+		{
+			desc:   "Excessive iterations",
+			params: auth.Argon2{Iterations: maxIterations + 1, Memory: 1048576, Threads: 4},
+			err:    true,
+		},
+		{
+			desc:   "Excessive memory",
+			params: auth.Argon2{Iterations: 1, Memory: maxMemory + 1, Threads: 4},
+			err:    true,
+		},
+		{
+			desc:   "Excessive threads",
+			params: auth.Argon2{Iterations: 1, Memory: 1048576, Threads: 256},
+			err:    true,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.desc, func(t *testing.T) {
+			err := validateParams(tc.params)
+			if tc.err {
+				assert.Error(t, err)
+			} else {
+				assert.NoError(t, err)
+			}
 		})
 	}
 }
@@ -250,8 +324,15 @@ func TestSetKeyToConfig(t *testing.T) {
 	setKeyToConfig(key)
 
 	got := config.Get(authKey).(map[string]interface{})
-	gotKey, ok := got["key"].([]byte)
+	enclave, ok := got["key"].(*memguard.Enclave)
 
-	assert.True(t, ok)
-	assert.Equal(t, key, gotKey)
+	assert.True(t, ok, "Expected the key to be stored in an enclave")
+
+	keyBuf, err := enclave.Open()
+	assert.NoError(t, err, "Failed opening the key enclave")
+	defer keyBuf.Destroy()
+
+	assert.Equal(t, []byte("test"), keyBuf.Bytes())
+	// The plaintext key must be wiped after being sealed
+	assert.Equal(t, make([]byte, len(key)), key)
 }

@@ -184,12 +184,12 @@ func SetContext(t testing.TB, bucketName []byte) *bolt.DB {
 
 	config.Reset()
 	// Reduce argon2 parameters to speed up tests
-	auth := map[string]interface{}{
+	auth := map[string]any{
 		"password":   memguard.NewEnclave([]byte("1")),
 		"iterations": 1,
 		"memory":     1,
 		"threads":    1,
-		"key":        []byte("01234567890123456789012345678901"),
+		"key":        memguard.NewEnclave([]byte("01234567890123456789012345678901")),
 	}
 	config.Set("auth", auth)
 
@@ -212,14 +212,22 @@ func SetContext(t testing.TB, bucketName []byte) *bolt.DB {
 
 // XorName does the bitwise xor operation between a name and the authentication key.
 func XorName(name []byte) []byte {
-	key, ok := config.Get("auth.key").([]byte)
-	if !ok {
+	enclave := config.GetEnclave("auth.key")
+	if enclave == nil {
 		memguard.SafeExit(1)
 	}
+
+	key, err := enclave.Open()
+	if err != nil {
+		memguard.SafeExit(1)
+	}
+	defer key.Destroy()
+
+	kb := key.Bytes()
 	xor := make([]byte, len(name))
 
 	for i := range name {
-		xor[i] = key[i%len(key)] ^ name[i]
+		xor[i] = kb[i%len(kb)] ^ name[i]
 	}
 
 	return xor

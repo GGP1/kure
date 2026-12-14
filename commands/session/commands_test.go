@@ -6,6 +6,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/GGP1/kure/config"
+
+	"github.com/awnumar/memguard"
 	"github.com/stretchr/testify/assert"
 )
 
@@ -38,6 +41,34 @@ func TestSessionCommand(t *testing.T) {
 			assert.Equal(t, tc.cont, ran)
 		})
 	}
+}
+
+func TestBlockKeepsPasswordSealed(t *testing.T) {
+	defer config.Reset()
+
+	password := memguard.NewEnclave([]byte("test"))
+	config.Set("auth.password", password)
+
+	in := bytes.NewBufferString("\n")
+	out := new(bytes.Buffer)
+	p := params{
+		in:  in,
+		out: out,
+	}
+
+	blockFn(p)
+
+	assert.Equal(t, "Press Enter to continue", out.String())
+
+	// The master password must remain encrypted inside the enclave while blocked
+	got, ok := config.Get("auth.password").(*memguard.Enclave)
+	assert.True(t, ok, "Expected the master password to be stored in an enclave")
+
+	gotBuf, err := got.Open()
+	assert.NoError(t, err, "Failed opening the password enclave")
+	defer gotBuf.Destroy()
+
+	assert.Equal(t, []byte("test"), gotBuf.Bytes())
 }
 
 func TestCommands(t *testing.T) {
