@@ -95,9 +95,10 @@ func TestLsErrors(t *testing.T) {
 			filter: "true",
 		},
 		{
-			desc: "No data to encode",
-			name: "test",
-			qr:   "true",
+			desc:   "No data to encode",
+			name:   "test",
+			filter: "false",
+			qr:     "true",
 		},
 	}
 
