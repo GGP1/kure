@@ -1,6 +1,6 @@
 module github.com/GGP1/kure
 
-go 1.27.5
+go 1.27
 
 require (
 	github.com/AlecAivazis/survey/v2 v2.3.7
