@@ -6,7 +6,6 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"io"
-	"math"
 	"os"
 	"runtime"
 	"strconv"
@@ -241,11 +240,11 @@ func scanParameter(r *bufio.Reader, field string, defaultValue uint32) (uint32, 
 		return defaultValue, nil
 	}
 
-	v, err := strconv.Atoi(valueStr)
+	v, err := strconv.ParseUint(valueStr, 10, 32)
 	if err != nil {
 		return 0, errors.Wrapf(err, "invalid %s number", strings.ToLower(field))
 	}
-	if v < 1 || v > math.MaxUint32 {
+	if v < 1 {
 		return 0, errors.Errorf("invalid %s number %q", strings.ToLower(field), valueStr)
 	}
 
